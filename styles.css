@@ -454,6 +454,7 @@ button {
 /* Mobile-first responsive utilities */
 @media (min-width: 640px) {
     .sm-hidden { display: none !important; }
+    .sm-block { display: block !important; }
     .sm-flex { display: flex; }
     .sm-flex-row { flex-direction: row; }
     .sm-items-baseline { align-items: baseline; }
@@ -1135,4 +1136,63 @@ body.dark-mode .border-emerald-200 {
 
 body.dark-mode .border-red-100 {
     border-color: #ef4444;
+}
+
+/* ============================================
+   HAMBURGER MENU STYLES
+   ============================================ */
+.hamburger {
+    cursor: pointer;
+    z-index: 10;
+}
+
+.hamburger input {
+    display: none;
+}
+
+.hamburger svg {
+    height: 2.5em;
+    transition: transform 600ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.line {
+    fill: none;
+    stroke: #1f2937;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 3;
+    transition: stroke-dasharray 600ms cubic-bezier(0.4, 0, 0.2, 1),
+    stroke-dashoffset 600ms cubic-bezier(0.4, 0, 0.2, 1),
+    stroke 300ms ease;
+}
+
+.line-top-bottom {
+    stroke-dasharray: 12 63;
+}
+
+.hamburger input:checked + svg {
+    transform: rotate(-45deg);
+}
+
+.hamburger input:checked + svg .line-top-bottom {
+    stroke-dasharray: 20 300;
+    stroke-dashoffset: -32.42;
+}
+
+/* Dark mode hamburger menu */
+body.dark-mode .line {
+    stroke: #f3f4f6;
+}
+
+/* Dark mode mobile header */
+body.dark-mode #mobileHeader {
+    background: linear-gradient(to bottom, #1f2937, rgba(31, 41, 55, 0.8));
+    border-color: #374151;
+}
+
+body.dark-mode #mobileMonthName {
+    background: linear-gradient(to right, #f3f4f6, #e5e7eb, #f3f4f6);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
 }

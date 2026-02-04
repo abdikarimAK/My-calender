@@ -14,6 +14,8 @@ let currentUser = null;
 let editingDate = null;
 let weekOffset = 0;
 let currentSelectedStatus = 'unknown';
+let sessionTimeout = null;
+const SESSION_DURATION = 30 * 60 * 1000; // 30 minutes in milliseconds
 
 // Get Supabase client from config (already initialized in supabase-config.js)
 const db = window.supabaseClient;
@@ -154,6 +156,7 @@ async function checkExistingSession() {
             if (!error && userData && userData.is_admin) {
                 currentUser = session.user;
                 isAdmin = true;
+                startSessionTimeout(); // Start timeout when session is restored
                 return true;
             }
         }
@@ -164,6 +167,34 @@ async function checkExistingSession() {
         return false;
     }
 }
+
+// Start session timeout (30 minutes)
+function startSessionTimeout() {
+    // Clear any existing timeout
+    clearSessionTimeout();
+
+    // Set new timeout
+    sessionTimeout = setTimeout(async () => {
+        console.log('Session timed out after 30 minutes');
+        await handleLogout();
+        alert('Din økt har utløpt. Vennligst logg inn igjen.');
+    }, SESSION_DURATION);
+}
+
+// Clear session timeout
+function clearSessionTimeout() {
+    if (sessionTimeout) {
+        clearTimeout(sessionTimeout);
+        sessionTimeout = null;
+    }
+}
+
+// Auto-logout when tab/window closes
+window.addEventListener('beforeunload', async () => {
+    if (isAdmin && currentUser) {
+        await db.auth.signOut();
+    }
+});
 
 // ============================================
 // UTILITY FUNCTIONS
@@ -338,13 +369,15 @@ function renderDayRow(date, dateString, data, isCurrentMonth) {
                 </div>
             </div>
             <div class="flex-grow min-w-0">
+                ${!isPastDay ? `
                 <div class="flex items-center gap-2 mb-2">
                     <span class="inline-flex items-center gap-1-5 px-3 py-1-5 rounded-full text-xs font-semibold transition-all duration-300 ${config.badge} ${isAdmin ? 'group-hover-scale-105' : ''}">
                         ${config.icon}
                         ${config.text}
                     </span>
                 </div>
-                ${message ? `<p class="text-sm text-gray-700 leading-relaxed break-words">${message}</p>` : isAdmin ? '<p class="text-xs text-gray-400 italic flex items-center gap-1-5 transition-opacity duration-300 opacity-60 group-hover-opacity-100"><span class="w-1 h-1 rounded-full bg-gray-400"></span>Trykk for å legge til melding</p>' : ''}
+                ` : ''}
+                ${message ? `<p class="text-sm text-gray-700 leading-relaxed break-words">${message}</p>` : isAdmin && !isPastDay ? '<p class="text-xs text-gray-400 italic flex items-center gap-1-5 transition-opacity duration-300 opacity-60 group-hover-opacity-100"><span class="w-1 h-1 rounded-full bg-gray-400"></span>Trykk for å legge til melding</p>' : ''}
             </div>
             ${isAdmin ? `<div class="flex-shrink-0 text-gray-400 transition-all duration-300 group-hover-text-gray-600 group-hover-translate-x-0-5">${getChevronRightIcon()}</div>` : ''}
         </div>
@@ -420,6 +453,14 @@ function renderWeekView() {
     const weekEnd = new Date(weekStart);
     weekEnd.setDate(weekEnd.getDate() + 6);
 
+    // Determine which month to show in header (use the month of most days in the week)
+    const weekMiddle = new Date(weekStart);
+    weekMiddle.setDate(weekMiddle.getDate() + 3); // Middle of the week (Thursday)
+    const headerMonth = NORWEGIAN_MONTHS[weekMiddle.getMonth()];
+
+    // Update the mobile header month
+    document.getElementById('mobileMonthName').textContent = headerMonth;
+
     document.getElementById('weekNumber').textContent = `Uke ${weekNum}`;
     document.getElementById('weekRange').textContent = `${weekStart.getDate()}. - ${weekEnd.getDate()}. ${NORWEGIAN_MONTH_NAMES[weekEnd.getMonth()]} ${weekEnd.getFullYear()}`;
 
@@ -440,21 +481,50 @@ function updateHeader() {
 }
 
 function updateAuthUI() {
+    // Mobile elements
     const loginBtn = document.getElementById('loginBtn');
     const logoutBtn = document.getElementById('logoutBtn');
     const adminBadge = document.getElementById('adminBadge');
 
+    // Desktop elements
+    const loginBtnDesktop = document.getElementById('loginBtnDesktop');
+    const adminBadgeDesktop = document.getElementById('adminBadgeDesktop');
+    const logoutBtnDesktop = document.getElementById('logoutBtnDesktop');
+
     if (isAdmin) {
+        // Mobile
         loginBtn.classList.add('hidden');
+        logoutBtn.classList.remove('hidden');
+        logoutBtn.classList.add('flex');
         adminBadge.classList.remove('hidden');
         adminBadge.classList.add('flex');
-        logoutBtn.classList.remove('hidden');
+
+        // Desktop
+        if (loginBtnDesktop) {
+            loginBtnDesktop.classList.add('hidden');
+        }
+        if (adminBadgeDesktop) {
+            adminBadgeDesktop.classList.remove('hidden');
+            adminBadgeDesktop.classList.add('flex');
+        }
     } else {
+        // Mobile
         loginBtn.classList.remove('hidden');
+        logoutBtn.classList.add('hidden');
+        logoutBtn.classList.remove('flex');
         adminBadge.classList.add('hidden');
         adminBadge.classList.remove('flex');
-        logoutBtn.classList.add('hidden');
+
+        // Desktop
+        if (loginBtnDesktop) {
+            loginBtnDesktop.classList.remove('hidden');
+        }
+        if (adminBadgeDesktop) {
+            adminBadgeDesktop.classList.add('hidden');
+            adminBadgeDesktop.classList.remove('flex');
+        }
     }
+
 }
 
 // ============================================
@@ -572,6 +642,7 @@ async function handleLogin(e) {
     const result = await loginUser(email, password);
 
     if (result.success) {
+        startSessionTimeout(); // Start 30-minute session timeout
         closeLoginModal();
         updateAuthUI();
         renderMonthGrid();
@@ -584,6 +655,7 @@ async function handleLogin(e) {
 }
 
 async function handleLogout() {
+    clearSessionTimeout(); // Clear the session timeout
     await logoutUser();
     updateAuthUI();
     renderMonthGrid();
@@ -697,8 +769,61 @@ async function init() {
     });
 
     // Auth
-    document.getElementById('loginBtn').addEventListener('click', openLoginModal);
-    document.getElementById('logoutBtn').addEventListener('click', handleLogout);
+    document.getElementById('loginBtn').addEventListener('click', () => {
+        closeHamburgerMenu();
+        openLoginModal();
+    });
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+        closeHamburgerMenu();
+        handleLogout();
+    });
+
+    // Desktop login button
+    const loginBtnDesktop = document.getElementById('loginBtnDesktop');
+    if (loginBtnDesktop) {
+        loginBtnDesktop.addEventListener('click', openLoginModal);
+    }
+
+    // Desktop logout button
+    const logoutBtnDesktop = document.getElementById('logoutBtnDesktop');
+    if (logoutBtnDesktop) {
+        logoutBtnDesktop.addEventListener('click', handleLogout);
+    }
+
+    // Hamburger Menu
+    const hamburgerCheckbox = document.getElementById('hamburgerCheckbox');
+    const hamburgerMenu = document.getElementById('hamburgerMenu');
+    const hamburgerPanel = document.getElementById('hamburgerPanel');
+    const hamburgerBackdrop = document.getElementById('hamburgerBackdrop');
+    const closeHamburgerBtn = document.getElementById('closeHamburgerBtn');
+
+    function openHamburgerMenu() {
+        hamburgerMenu.classList.remove('hidden');
+        // Trigger animation after display change
+        setTimeout(() => {
+            hamburgerPanel.classList.remove('-translate-x-full');
+        }, 10);
+    }
+
+    function closeHamburgerMenu() {
+        hamburgerPanel.classList.add('-translate-x-full');
+        hamburgerCheckbox.checked = false;
+        setTimeout(() => {
+            hamburgerMenu.classList.add('hidden');
+        }, 300);
+    }
+
+    // Listen to checkbox changes
+    hamburgerCheckbox.addEventListener('change', () => {
+        if (hamburgerCheckbox.checked) {
+            openHamburgerMenu();
+        } else {
+            closeHamburgerMenu();
+        }
+    });
+
+    closeHamburgerBtn.addEventListener('click', closeHamburgerMenu);
+    hamburgerBackdrop.addEventListener('click', closeHamburgerMenu);
 
     // Login modal
     document.getElementById('loginModal').addEventListener('click', (e) => {
@@ -728,6 +853,7 @@ async function init() {
     // Listen for auth state changes
     db.auth.onAuthStateChange(async (event, session) => {
         if (event === 'SIGNED_OUT') {
+            clearSessionTimeout(); // Clear timeout when signed out
             currentUser = null;
             isAdmin = false;
             updateAuthUI();
@@ -755,24 +881,49 @@ async function init() {
     // THEME TOGGLE FUNCTIONALITY
     // ============================================
     const themeToggle = document.getElementById('themeToggle');
+    const themeToggleDesktop = document.getElementById('themeToggleDesktop');
 
     // Load saved theme preference
     const savedTheme = localStorage.getItem('theme');
     if (savedTheme === 'dark') {
         document.body.classList.add('dark-mode');
         themeToggle.checked = true;
+        if (themeToggleDesktop) {
+            themeToggleDesktop.checked = true;
+        }
     }
 
-    // Theme toggle event listener
+    // Mobile theme toggle event listener
     themeToggle.addEventListener('change', () => {
         if (themeToggle.checked) {
             document.body.classList.add('dark-mode');
             localStorage.setItem('theme', 'dark');
+            if (themeToggleDesktop) {
+                themeToggleDesktop.checked = true;
+            }
         } else {
             document.body.classList.remove('dark-mode');
             localStorage.setItem('theme', 'light');
+            if (themeToggleDesktop) {
+                themeToggleDesktop.checked = false;
+            }
         }
     });
+
+    // Desktop theme toggle event listener
+    if (themeToggleDesktop) {
+        themeToggleDesktop.addEventListener('change', () => {
+            if (themeToggleDesktop.checked) {
+                document.body.classList.add('dark-mode');
+                localStorage.setItem('theme', 'dark');
+                themeToggle.checked = true;
+            } else {
+                document.body.classList.remove('dark-mode');
+                localStorage.setItem('theme', 'light');
+                themeToggle.checked = false;
+            }
+        });
+    }
 }
 
 // Start the app when DOM is ready
